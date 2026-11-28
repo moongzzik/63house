@@ -320,7 +320,7 @@ const OPS0 = [
   { t:'o', o:'h', at:439, c:840,  len:188 },                       // 주방→거실
   { t:'o', o:'v', at:934, c:252,  len:373 },                       // 주방↔식당
   { t:'o', o:'h', at:439, c:1100, len:333 },                       // 식당↔거실
-  { t:'d', o:'v', at:1267,c:141,  len:65,  hinge:'a', swing:-1 },  // 식당→북발코니 (식당 쪽으로 열림)
+  { t:'d', o:'v', at:1267,c:141,  len:65,  hinge:'b', swing:-1 },  // 식당→북발코니 (식당 쪽으로 열림, 경첩 아래쪽)
   { t:'o', o:'v', at:1267,c:312,  len:241 },                       // 김냉·붙박이장(식당 쪽)
   { t:'o', o:'v', at:746, c:502,  len:115 },                       // 복도→거실
   { t:'d', o:'h', at:566, c:274,  len:75,  hinge:'b', swing:1 },   // 침실2 (문 750)
@@ -374,8 +374,8 @@ const FIXTURES0 = [
 ];
 // 예전(추정) 도면의 방 — 저장돼 있던 가구를 새 도면으로 옮길 때만 쓴다
 const OLD_ROOMS = {bath:[0,300,145,215],entrance:[145,220,225,195],bed4:[370,95,230,320],kitchen:[600,25,240,390],dining:[840,65,225,350],balN:[1065,5,190,160],dressNk:[1255,5,55,160],dress:[1310,5,150,285],storage:[1065,165,105,250],bathM:[1170,165,140,250],powder:[1310,290,150,125],hall:[145,415,505,100],living:[650,415,450,460],master:[1100,415,360,330],bed2:[0,515,325,360],closet2:[325,515,50,165],duct2:[325,680,50,195],bed3:[375,515,275,360],balS:[1100,745,210,150],outdoor:[1310,745,150,150]};
-const APP_VER = 'v13 · 2026-11-28';
-const LAYOUT_VER = 6;
+const APP_VER = 'v14 · 2026-11-28';
+const LAYOUT_VER = 7;
 // [수정] v5부터는 실측 도면. 그 전 도면(추정값)은 새 실측 도면으로 바꾼다
 function migrateLayout(L){
   if((L.ver||1)<5){ const D=defaultLayout(); L.rooms=D.rooms; L.ops=D.ops; L.fixtures=D.fixtures; L.measured=[]; L.ver=LAYOUT_VER; }
@@ -385,6 +385,8 @@ function migrateLayout(L){
       if(k&&c){ const top=k.y<c.y?k:c, bot=top===k?c:k; const T={y:top.y,h:top.h}, B={y:bot.y,h:bot.h}; k.y=T.y; k.h=T.h; c.y=B.y; c.h=B.h; } }
     if(bn){ const d=L.ops.find(op=>op.t==='d'&&op.o==='v'&&Math.abs(op.at-bn.x)<1&&op.c>bn.y&&op.c<bn.y+bn.h); if(d) d.swing=-1; }
     L.ver=6; }
+  // v7: 북발코니 문 경첩을 반대쪽(아래)으로
+  if(L.ver<7){ const bn=L.rooms.find(q=>q.id==='balN'); if(bn){ const d=L.ops.find(op=>op.t==='d'&&op.o==='v'&&Math.abs(op.at-bn.x)<1&&op.c>bn.y&&op.c<bn.y+bn.h); if(d){ d.hinge='b'; d.swing=-1; } } L.ver=7; }
   return L;
 }
 function defaultLayout(){ return JSON.parse(JSON.stringify({rooms:ROOMS0,ops:OPS0,fixtures:FIXTURES0,measured:[],ver:LAYOUT_VER})); }
