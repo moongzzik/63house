@@ -320,7 +320,7 @@ const OPS0 = [
   { t:'o', o:'h', at:439, c:840,  len:188 },                       // 주방→거실
   { t:'o', o:'v', at:934, c:252,  len:373 },                       // 주방↔식당
   { t:'o', o:'h', at:439, c:1100, len:333 },                       // 식당↔거실
-  { t:'d', o:'v', at:1267,c:141,  len:65,  hinge:'a', swing:1 },   // 식당→북발코니
+  { t:'d', o:'v', at:1267,c:141,  len:65,  hinge:'a', swing:-1 },  // 식당→북발코니 (식당 쪽으로 열림)
   { t:'o', o:'v', at:1267,c:312,  len:241 },                       // 김냉·붙박이장(식당 쪽)
   { t:'o', o:'v', at:746, c:502,  len:115 },                       // 복도→거실
   { t:'d', o:'h', at:566, c:274,  len:75,  hinge:'b', swing:1 },   // 침실2 (문 750)
@@ -364,8 +364,8 @@ const FIXTURES0 = [
   { k:'closet',  x:1452,y:8,   w:33,  h:174, nm:'붙박이장' },
   { k:'closet',  x:1636,y:8,   w:43,  h:310, nm:'붙박이장' },
   { k:'closet',  x:1628,y:329, w:51,  h:104, nm:'수납' },
-  { k:'closet',  x:1271,y:190, w:92,  h:118, nm:'붙박이장' },
-  { k:'kimchi',  x:1271,y:314, w:92,  h:119, nm:'김치냉장고' },
+  { k:'kimchi',  x:1271,y:190, w:92,  h:118, nm:'김치냉장고' },
+  { k:'closet',  x:1271,y:314, w:92,  h:119, nm:'붙박이장' },
   { k:'basin',   x:1376,y:250, w:40,  h:40 },
   { k:'toilet',  x:1376,y:330, w:40,  h:52 },
   { k:'shower',  x:1420,y:192, w:62,  h:90,  nm:'샤워' },
@@ -374,11 +374,17 @@ const FIXTURES0 = [
 ];
 // 예전(추정) 도면의 방 — 저장돼 있던 가구를 새 도면으로 옮길 때만 쓴다
 const OLD_ROOMS = {bath:[0,300,145,215],entrance:[145,220,225,195],bed4:[370,95,230,320],kitchen:[600,25,240,390],dining:[840,65,225,350],balN:[1065,5,190,160],dressNk:[1255,5,55,160],dress:[1310,5,150,285],storage:[1065,165,105,250],bathM:[1170,165,140,250],powder:[1310,290,150,125],hall:[145,415,505,100],living:[650,415,450,460],master:[1100,415,360,330],bed2:[0,515,325,360],closet2:[325,515,50,165],duct2:[325,680,50,195],bed3:[375,515,275,360],balS:[1100,745,210,150],outdoor:[1310,745,150,150]};
-const APP_VER = 'v12 · 2026-11-28';
-const LAYOUT_VER = 5;
+const APP_VER = 'v13 · 2026-11-28';
+const LAYOUT_VER = 6;
 // [수정] v5부터는 실측 도면. 그 전 도면(추정값)은 새 실측 도면으로 바꾼다
 function migrateLayout(L){
-  if((L.ver||1)<LAYOUT_VER){ const D=defaultLayout(); L.rooms=D.rooms; L.ops=D.ops; L.fixtures=D.fixtures; L.measured=[]; L.ver=LAYOUT_VER; }
+  if((L.ver||1)<5){ const D=defaultLayout(); L.rooms=D.rooms; L.ops=D.ops; L.fixtures=D.fixtures; L.measured=[]; L.ver=LAYOUT_VER; }
+  // v6: 김치냉장고(위)·붙박이장(아래) 자리 바꿈, 북발코니 문은 식당 쪽으로 열림
+  if(L.ver<6){ const st=L.rooms.find(q=>q.id==='storage'), bn=L.rooms.find(q=>q.id==='balN');
+    if(st){ const inSt=f=>f.x>=st.x-1&&f.x<st.x+st.w&&f.y>=st.y-1&&f.y<st.y+st.h; const k=L.fixtures.find(f=>f.k==='kimchi'&&inSt(f)), c=L.fixtures.find(f=>f.k==='closet'&&inSt(f));
+      if(k&&c){ const top=k.y<c.y?k:c, bot=top===k?c:k; const T={y:top.y,h:top.h}, B={y:bot.y,h:bot.h}; k.y=T.y; k.h=T.h; c.y=B.y; c.h=B.h; } }
+    if(bn){ const d=L.ops.find(op=>op.t==='d'&&op.o==='v'&&Math.abs(op.at-bn.x)<1&&op.c>bn.y&&op.c<bn.y+bn.h); if(d) d.swing=-1; }
+    L.ver=6; }
   return L;
 }
 function defaultLayout(){ return JSON.parse(JSON.stringify({rooms:ROOMS0,ops:OPS0,fixtures:FIXTURES0,measured:[],ver:LAYOUT_VER})); }
@@ -436,6 +442,7 @@ const CATALOG = [
   { id:'ss_4door',    cat:'kitchen', brand:'삼성 비스포크', name:'4도어 냉장고 875L', w:91, d:93, h:185, price:260, color:'#e9e6e1', shape:'appliance' },
   { id:'lg_4door',    cat:'kitchen', brand:'LG 디오스', name:'오브제컬렉션 4도어 냉장고', w:91, d:92, h:179, price:250, color:'#c9cfd1', shape:'appliance' },
   { id:'dining_6',    cat:'kitchen', brand:'몽키우드', name:'세라믹 6인용 식탁 세트', w:180, d:90, h:75, price:185, color:'#e8e4dc', shape:'dining' },
+  { id:'dining_8',    cat:'kitchen', brand:'한샘', name:'세라믹 8인용 식탁 세트 (2400)', w:240, d:100, h:75, price:260, color:'#e8e4dc', shape:'dining' },
   { id:'dining_4',    cat:'kitchen', brand:'까사미아', name:'우드 4인용 식탁 세트', w:140, d:85, h:75, price:125, color:'#caa47a', shape:'dining' },
   { id:'lg_wash',     cat:'kitchen', brand:'LG 오브제', name:'워시타워 세탁·건조기', w:70, d:77, h:189, price:260, color:'#d8e0db', shape:'appliance' },
   { id:'ss_grande',   cat:'kitchen', brand:'삼성 비스포크', name:'그랑데 AI 세탁기', w:70, d:80, h:100, price:150, color:'#e9e6e1', shape:'appliance' },
@@ -943,7 +950,7 @@ function presetItems(type){
   const out=[]; const add=(id,x,y,rot)=>{ const t=fromCatalog(id); if(t) out.push(makeItem(t,x,y,rot||0)); };
   if(type==='family'){
     add('rug_large',870,690,90); add('essa_corner',1005,690,90); add('ss_tv85',681,700,270); add('sofa_tbl',860,690,0); add('plant_lg',700,836,0); add('air_purif',830,845,0);
-    add('dining_4',965,300,90); add('ss_4door',885,123,0); add('robot_vac',830,440,0);
+    add('ss_4door',885,123,0); add('robot_vac',830,440,0);
     add('lg_wash',1212,58,0);
     add('simmons_lk',1338,590,90); add('bed_table',1422,455,0); add('lg_styler',1345,50,0); add('wardrobe',1138,625,270);
     add('ss_bed',72,758,0); add('desker_120',215,830,180); add('sidiz_t50',215,762,0);
@@ -958,7 +965,9 @@ function presetItems(type){
     add('ace_k',130,755,0); add('bed_table',240,835,0);
     add('wardrobe',413,700,270); add('dresser',475,832,180); add('treadmill',600,765,0);
   }
-  return remapItems(out, OLD_ROOMS); // [수정] 예전 좌표로 적은 추천 배치를 실측 도면으로 옮김
+  const res=remapItems(out, OLD_ROOMS); // [수정] 예전 좌표로 적은 추천 배치를 실측 도면으로 옮김
+  if(type==='family'){ const t=fromCatalog('dining_8'); if(t) res.push(makeItem(t,1100,300,90)); } // 실측 도면 좌표
+  return res;
 }
 function applyPreset(type){
   mutate(()=>{ state.items.length=0; presetItems(type).forEach(i=>state.items.push(i)); });
@@ -1087,7 +1096,7 @@ function drawFurniture2D(item){
     if(item.shape==='sofa'){ ctx.fillStyle='rgba(0,0,0,.09)'; ctx.fillRect(-hw+5,-hd+4,item.w-10,Math.min(22,item.d*.25)); ctx.fillRect(-hw+4,-hd+4,Math.min(18,item.w*.12),item.d-8); ctx.fillRect(hw-4-Math.min(18,item.w*.12),-hd+4,Math.min(18,item.w*.12),item.d-8); }
     else if(item.shape==='bed'){ ctx.fillStyle='#94a3b8'; ctx.fillRect(-hw+4,-hd+3,item.w-8,14); ctx.fillStyle='#fff'; ctx.strokeStyle='#cbd5e1'; ctx.lineWidth=1.5; const n=item.w>150?2:1, pw=(item.w-40)/n-8; for(let i=0;i<n;i++){ ctx.beginPath(); ctx.roundRect(-hw+20+i*(pw+16),-hd+24,pw,34,8); ctx.fill(); ctx.stroke(); } ctx.beginPath(); ctx.moveTo(-hw+6,-hd+78); ctx.lineTo(hw-6,-hd+78); ctx.stroke(); }
     else if(item.shape==='tv'){ ctx.fillStyle='#0f172a'; ctx.fillRect(-hw+12,-4,item.w-24,10); }
-    else if(item.shape==='dining'){ ctx.fillStyle='rgba(100,116,139,.28)'; const n=item.w>=160?3:2, st=item.w/n; for(let i=0;i<n;i++){ const cx=-hw+st*(i+.5)-18; ctx.fillRect(cx,-hd-14,36,12); ctx.fillRect(cx,hd+2,36,12); } }
+    else if(item.shape==='dining'){ ctx.fillStyle='rgba(100,116,139,.28)'; const n=item.w>=220?4:item.w>=160?3:2, st=item.w/n; for(let i=0;i<n;i++){ const cx=-hw+st*(i+.5)-18; ctx.fillRect(cx,-hd-14,36,12); ctx.fillRect(cx,hd+2,36,12); } }
     else if(item.shape==='rug'){ ctx.strokeStyle='rgba(255,255,255,.8)'; ctx.lineWidth=2; ctx.strokeRect(-hw+12,-hd+12,item.w-24,item.d-24); }
   }
   // 이름표 (거꾸로 보이지 않게)
@@ -1267,7 +1276,7 @@ function rebuild3DFurniture(){
     else if(item.shape==='bed'){ B(w,30,d,0,15,0,dark); B(w-8,22,d-14,0,41,4); B(w,h,12,0,h/2,-d/2+6,dark); const n=w>150?2:1, pw=(w-40)/n-8; for(let i=0;i<n;i++) B(pw,12,34,-w/2+20+i*(pw+16)+pw/2,58,-d/2+42,whiteM); }
     else if(item.shape==='tv'){ B(w,45,d,0,22.5,0); B(w*.86,h-50,5,0,50+(h-50)/2,0,dark); }
     else if(item.shape==='dining'||item.shape==='desk'){ B(w,5,d,0,h-2.5,0); [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(([sx,sz])=>B(5,h-5,5,sx*(w/2-8),(h-5)/2,sz*(d/2-8),dark));
-      if(item.shape==='dining'){ const n=w>=160?3:2, st=w/n; for(let i=0;i<n;i++){ const cx=-w/2+st*(i+.5); [-1,1].forEach(side=>{ const z=side*(d/2+18); B(40,4,38,cx,45,z,M3(0x8b6e55)); B(40,40,4,cx,65,z+side*17,M3(0x8b6e55)); }); } } }
+      if(item.shape==='dining'){ const n=w>=220?4:w>=160?3:2, st=w/n; for(let i=0;i<n;i++){ const cx=-w/2+st*(i+.5); [-1,1].forEach(side=>{ const z=side*(d/2+18); B(40,4,38,cx,45,z,M3(0x8b6e55)); B(40,40,4,cx,65,z+side*17,M3(0x8b6e55)); }); } } }
     else if(item.shape==='rug'){ B(w,1.5,d,0,.75,0,mat,false); }
     else B(w,h,d,0,h/2,0);
     g.position.set(item.x,0,item.y); g.rotation.y=-item.rot*Math.PI/180; furnitureGroup.add(g);
