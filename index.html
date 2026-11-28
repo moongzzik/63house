@@ -1012,7 +1012,7 @@ function exportPNG(){
     else { const keep=state.selectedId; state.selectedId=null; draw2D(); url=canvas.toDataURL('image/png'); state.selectedId=keep; draw2D(); }
   }catch(e){ showToast('이미지를 만들지 못했어요'); return; }
   const name=`63하우스_시안${state.cur}_${state.viewMode.toUpperCase()}.png`;
-  openInfo('이미지로 저장', `<p>이미지를 <b>길게 눌러</b> '이미지 저장'을 고르세요. (PC는 오른쪽 클릭)</p><img src="${url}" alt="63하우스 배치 이미지" class="w-full rounded-lg border border-slate-200"><a href="${url}" download="${esc(name)}" class="inline-block mt-2 text-xs font-bold text-amber-700">파일로 내려받기</a>`);
+  openInfo('이미지로 저장', `<p>이미지를 <b>길게 눌러</b> '이미지 저장'을 고르세요. (PC는 오른쪽 클릭)</p><img src="${url}" alt="63하우스 배치 이미지" class="w-full rounded-lg border border-slate-200">${window.claude?'':`<a href="${url}" download="${esc(name)}" class="inline-block mt-2 text-xs font-bold text-amber-700">파일로 내려받기</a>`}`);
 }
 let toastTimer; function showToast(msg){ const el=$('toast'); el.textContent=msg; el.classList.remove('opacity-0'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.classList.add('opacity-0'),2400); }
 
