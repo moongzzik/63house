@@ -391,7 +391,7 @@ const FIXTURES0 = [
 ];
 // 예전(추정) 도면의 방 — 저장돼 있던 가구를 새 도면으로 옮길 때만 쓴다
 const OLD_ROOMS = {bath:[0,300,145,215],entrance:[145,220,225,195],bed4:[370,95,230,320],kitchen:[600,25,240,390],dining:[840,65,225,350],balN:[1065,5,190,160],dressNk:[1255,5,55,160],dress:[1310,5,150,285],storage:[1065,165,105,250],bathM:[1170,165,140,250],powder:[1310,290,150,125],hall:[145,415,505,100],living:[650,415,450,460],master:[1100,415,360,330],bed2:[0,515,325,360],closet2:[325,515,50,165],duct2:[325,680,50,195],bed3:[375,515,275,360],balS:[1100,745,210,150],outdoor:[1310,745,150,150]};
-const APP_VER = 'v16 · 2026-11-28';
+const APP_VER = 'v17 · 2026-11-28';
 const LAYOUT_VER = 8;
 // [수정] v5부터는 실측 도면. 그 전 도면(추정값)은 새 실측 도면으로 바꾼다
 function migrateLayout(L){
@@ -476,6 +476,7 @@ const CATALOG = [
   { id:'kallax',      cat:'study', brand:'이케아', name:'칼락스 4×4 수납장', w:147, d:39, h:147, price:15, color:'#f4f3ef', shape:'cabinet' },
   { id:'treadmill',   cat:'study', brand:'러닝머신', name:'접이식 러닝머신', w:80, d:180, h:140, price:80, color:'#4a5254', shape:'appliance' },
   { id:'cat_tower',   cat:'study', brand:'가또블랑코', name:'원목 캣타워/반려하우스', w:70, d:70, h:165, price:38, color:'#d6b48c', shape:'circle' },
+  { id:'xmas_tree',   cat:'living', brand:'크리스마스', name:'반짝반짝 크리스마스 트리', w:110, d:110, h:210, price:15, color:'#2f7d4f', shape:'xmas' },
   { id:'plant_lg',    cat:'study', brand:'플랜테리어', name:'대형 여인초/올리브 화분', w:50, d:50, h:150, price:18, color:'#6ea87a', shape:'plant' },
 ];
 
@@ -761,6 +762,23 @@ setInterval(()=>{ if(reduceMotion||state.viewMode!=='2d'||document.hidden||petDr
   Object.assign(p,{sx:p.x,sy:p.y,tx:t.x,ty:t.y,t0:performance.now(),dur:Math.max(700,Math.min(3500,d/55*1000)),flip:t.x<p.x}); kickPets(); }, 2400);
 function petSay(p){ p.hop=performance.now(); kickPets(); showToast(`${p.name}: ${p.say[Math.random()*p.say.length|0]}`); }
 
+/* ---------- [추가] 크리스마스 트리: 거실 빈자리에 한 번 놓기 ---------- */
+const XMAS_KEY='mz63house_xmas_2026';
+function installTreeOnce(){
+  try{ if(localStorage.getItem(XMAS_KEY)) return; localStorage.setItem(XMAS_KEY,'1'); }catch(e){ return; }
+  if(state.items.some(i=>i.cid==='xmas_tree')) return;
+  const tpl=fromCatalog('xmas_tree'), lv=ROOMS.find(r=>r.id==='living'); if(!tpl||!lv) return;
+  // 창가(남쪽)·벽 가까운 자리를 먼저: 20cm 간격으로 후보를 만들고 점수 순으로 시험
+  const R=tpl.w/2+14, cands=[];
+  for(let y=lv.y+R; y<=lv.y+lv.h-R; y+=20) for(let x=lv.x+R; x<=lv.x+lv.w-R; x+=20){ const sy=(y-lv.y)/lv.h, sx=Math.abs(x-(lv.x+lv.w/2))/(lv.w/2); cands.push([x,y, sy*2+sx]); }
+  cands.sort((a,b)=>b[2]-a[2]);
+  const ac=FIXTURES.filter(f=>f.k==='ac');
+  for(const [x,y] of cands.slice(0,400)){ if(ac.some(f=>Math.hypot(x-(f.x+f.w/2),y-(f.y+f.h/2))<R+40)) continue; /* 에어컨 배관 자리는 비워 둔다 */ const it=makeItem(tpl,Math.round(x),Math.round(y),0); state.items.push(it); computeConflicts(); computeRoute();
+    const ok=!conflicts.has(it.uid) && !route.blockedRooms.length; state.items.pop();
+    if(ok){ mutate(()=>state.items.push(it)); showToast('🎄 거실에 반짝반짝 크리스마스 트리를 놓았어요'); return; } }
+  computeConflicts(); computeRoute();
+}
+
 /* ---------- 초기화 ---------- */
 const canvas = $('floorCanvas'); const ctx = canvas.getContext('2d');
 function boot(){
@@ -772,6 +790,7 @@ function boot(){
   window.addEventListener('resize', ()=>{ resize2DCanvas(); if(state.viewMode==='3d') resize3D(); });
   if(document.fonts && document.fonts.ready) document.fonts.ready.then(()=>draw2D());
   initSync();
+  if(!is3DInit) requestAnimationFrame(animate3D); // [추가] 2D 트리 반짝임에도 같은 고리를 쓴다
 }
 
 /* ---------- 버튼 연결 (data-act) ---------- */
@@ -884,6 +903,7 @@ function renderCatalog(){
 function miniIcon(it){
   const s=Math.max(it.w,it.d), sc=36/s, w=Math.max(4,it.w*sc), d=Math.max(4,it.d*sc);
   const col=esc(it.color);
+  if(it.shape==='xmas') return `<svg width="40" height="40" viewBox="0 0 40 40"><path d="M20 3 L30 16 L26 16 L33 26 L27 26 L35 35 L5 35 L13 26 L7 26 L14 16 L10 16 Z" fill="#2f7d4f"/><circle cx="20" cy="4" r="3" fill="#fbbf24"/><circle cx="16" cy="20" r="1.8" fill="#f87171"/><circle cx="24" cy="24" r="1.8" fill="#fde047"/><circle cx="14" cy="31" r="1.8" fill="#60a5fa"/><circle cx="27" cy="31" r="1.8" fill="#f472b6"/></svg>`;
   if(it.shape==='circle'||it.shape==='plant') return `<svg width="40" height="40" viewBox="-20 -20 40 40"><ellipse rx="${w/2}" ry="${d/2}" fill="${it.shape==='plant'?'#6ea87a':col}" stroke="#475569" stroke-width="1.2"/></svg>`;
   if(it.shape==='sofa_l') return `<svg width="40" height="40" viewBox="-20 -20 40 40"><path d="M${-w/2} ${-d/2}H${w/2}V${d/2}H${w/2-w*.34}V${-d/2+d*.52}H${-w/2}Z" fill="${col}" stroke="#475569" stroke-width="1.2"/></svg>`;
   return `<svg width="40" height="40" viewBox="-20 -20 40 40"><rect x="${-w/2}" y="${-d/2}" width="${w}" height="${d}" rx="2" fill="${col}" stroke="#475569" stroke-width="1.2"/>${it.shape==='bed'?`<rect x="${-w/2+2}" y="${-d/2+2}" width="${w-4}" height="${Math.max(2,d*.15)}" fill="#fff" stroke="#94a3b8" stroke-width=".8"/>`:''}${it.shape==='sofa'?`<rect x="${-w/2}" y="${-d/2}" width="${w}" height="${d*.28}" fill="rgba(0,0,0,.15)"/>`:''}</svg>`;
@@ -1107,6 +1127,17 @@ function drawFurniture2D(item){
   if(item.shape!=='rug'){ ctx.shadowColor = isSel?'rgba(245,158,11,.4)':'rgba(15,23,42,.16)'; ctx.shadowBlur=isSel?18:10; ctx.shadowOffsetY=4; }
   ctx.fillStyle=item.color; ctx.strokeStyle = bad?'#e11d48' : isSel?'#f59e0b':'#475569'; ctx.lineWidth = (bad||isSel)?4:2;
   if(bad) ctx.setLineDash([10,6]);
+  if(item.shape==='xmas'){ // [추가] 위에서 본 크리스마스 트리 + 깜빡이는 꼬마전구
+    ctx.shadowColor='transparent'; const R=Math.min(hw,hd), now=performance.now();
+    ctx.save(); ctx.shadowColor='rgba(250,204,21,.55)'; ctx.shadowBlur=18; ctx.fillStyle='#1f5f3a'; ctx.beginPath(); ctx.arc(0,0,R,0,Math.PI*2); ctx.fill(); ctx.restore();
+    [[1,'#2f7d4f',0],[0.72,'#3c9a5f',0.3],[0.45,'#4fb36f',0.6]].forEach(([k,c,off])=>{ ctx.fillStyle=c; ctx.beginPath(); for(let i=0;i<16;i++){ const a=(i/16)*Math.PI*2+off, r=R*k*(i%2?0.78:1); ctx.lineTo(Math.cos(a)*r,Math.sin(a)*r); } ctx.closePath(); ctx.fill(); });
+    ctx.strokeStyle = bad?'#e11d48':isSel?'#f59e0b':'#14532d'; ctx.lineWidth=(bad||isSel)?4:2; ctx.beginPath(); ctx.arc(0,0,R,0,Math.PI*2); ctx.stroke(); ctx.setLineDash([]);
+    const cols=['#f87171','#fde047','#60a5fa','#f472b6','#fbbf24','#a7f3d0'];
+    for(let i=0;i<28;i++){ const a=i*2.399, r=R*(0.25+0.7*((i*37)%100)/100); const tw=reduceMotion?1:0.35+0.65*Math.abs(Math.sin(now/260+i*1.7));
+      ctx.globalAlpha=tw; ctx.fillStyle=cols[i%cols.length]; ctx.beginPath(); ctx.arc(Math.cos(a)*r,Math.sin(a)*r,Math.max(2.2,R*0.06),0,Math.PI*2); ctx.fill(); }
+    ctx.globalAlpha=1; ctx.fillStyle='#fbbf24'; ctx.strokeStyle='#b45309'; ctx.lineWidth=1.2; ctx.beginPath(); for(let i=0;i<10;i++){ const a=-Math.PI/2+i*Math.PI/5, r=(i%2?0.4:1)*R*0.22; ctx.lineTo(Math.cos(a)*r,Math.sin(a)*r); } ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore(); return;
+  }
   if(item.shape==='circle'||item.shape==='plant'){
     ctx.beginPath(); ctx.ellipse(0,0,hw,hd,0,0,Math.PI*2); ctx.fill(); ctx.shadowColor='transparent'; ctx.stroke(); ctx.setLineDash([]);
     if(item.shape==='plant'){ ctx.fillStyle='#3f7d4d'; for(let a=0;a<6;a++){ const g=a*Math.PI/3; ctx.beginPath(); ctx.ellipse(Math.cos(g)*hw*.4,Math.sin(g)*hd*.4,hw*.45,hd*.22,g,0,Math.PI*2); ctx.fill(); } }
@@ -1295,7 +1326,7 @@ function init3D(){
   const sun=new THREE.DirectionalLight(0xfffbeb,.7); sun.position.set(900,1300,1700); sun.target.position.set(730,0,450); scene3D.add(sun.target);
   sun.castShadow=true; sun.shadow.mapSize.set(2048,2048); Object.assign(sun.shadow.camera,{left:-1100,right:1100,top:1100,bottom:-1100,near:10,far:4000}); scene3D.add(sun);
   structureGroup=new THREE.Group(); furnitureGroup=new THREE.Group(); scene3D.add(structureGroup); scene3D.add(furnitureGroup);
-  bind3DEvents(renderer3D.domElement); is3DInit=true; rebuild3DScene(); setEyeView('all'); animate3D(); return true;
+  bind3DEvents(renderer3D.domElement); is3DInit=true; rebuild3DScene(); setEyeView('all'); return true; // 그리기 고리는 boot에서 한 번만 시작
 }
 const M3 = (c,o)=>new THREE.MeshStandardMaterial(Object.assign({color:c,roughness:.8},o||{}));
 function box3(group,x0,x1,z0,z1,y0,y1,mat,shadow){ const m=new THREE.Mesh(new THREE.BoxGeometry(Math.max(.5,x1-x0),Math.max(.5,y1-y0),Math.max(.5,z1-z0)),mat); m.position.set((x0+x1)/2,(y0+y1)/2,(z0+z1)/2); m.castShadow=shadow!==false; m.receiveShadow=true; group.add(m); return m; }
@@ -1331,7 +1362,7 @@ function rebuild3DScene(){
   need3D=true; rebuild3DFurniture();
 }
 function rebuild3DFurniture(){
-  if(!is3DInit) return; while(furnitureGroup.children.length) furnitureGroup.remove(furnitureGroup.children[0]);
+  if(!is3DInit) return; while(furnitureGroup.children.length) furnitureGroup.remove(furnitureGroup.children[0]); twinkles.length=0;
   const darkBase=M3(0x1e293b,{roughness:.4}), whiteM=M3(0xffffff,{roughness:.6});
   state.items.forEach(item=>{
     // [추가] 실물 사진이 있으면 흰 배경을 지운 사진 판을 실제 크기로 세운다
@@ -1341,7 +1372,17 @@ function rebuild3DFurniture(){
     const g=new THREE.Group(), mat=M3(pinfo?pinfo.colors[0]:item.color,{roughness:.7}), w=item.w,d=item.d,h=item.h;
     const dark = pinfo ? M3(pinfo.colors[1],{roughness:.5}) : darkBase;
     const B=(bw,bh,bd,x,y,z,m,sh)=>{ const o=new THREE.Mesh(new THREE.BoxGeometry(bw,bh,bd),m||mat); o.position.set(x,y,z); o.castShadow=sh!==false; o.receiveShadow=true; g.add(o); return o; };
-    if(item.shape==='circle'){ const r=Math.min(w,d)/2; const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r*.9,h,24),mat); m.position.y=h/2; m.castShadow=true; g.add(m); }
+    if(item.shape==='xmas'){ // [추가] 3D 트리: 3단 원뿔 + 별 + 반짝이는 전구 + 따뜻한 불빛
+      const R=Math.min(w,d)/2; const trunk=new THREE.Mesh(new THREE.CylinderGeometry(R*.12,R*.14,h*.12,12),M3(0x7c4a2d)); trunk.position.y=h*.06; g.add(trunk);
+      const pot=new THREE.Mesh(new THREE.CylinderGeometry(R*.3,R*.25,h*.1,16),M3(0xb91c1c)); pot.position.y=h*.05; g.add(pot);
+      [[1,.1,.42],[.78,.36,.36],[.55,.6,.3]].forEach(([k,y0,hh])=>{ const c=new THREE.Mesh(new THREE.ConeGeometry(R*k,h*hh,20),M3(0x2f7d4f,{roughness:.9})); c.position.y=h*y0+h*hh/2; c.castShadow=true; g.add(c); });
+      const star=new THREE.Mesh(new THREE.OctahedronGeometry(R*.14),new THREE.MeshStandardMaterial({color:0xfbbf24,emissive:0xf59e0b,emissiveIntensity:.9})); star.position.y=h*.93; g.add(star); twinkles.push({m:star,base:.9});
+      const cols=[0xf87171,0xfde047,0x60a5fa,0xf472b6,0xfbbf24,0xa7f3d0];
+      for(let i=0;i<36;i++){ const t=i/36, y=h*(.14+.72*t), rr=R*(1-t*.82)*.92+2, a=i*2.4; const col=cols[i%cols.length];
+        const b=new THREE.Mesh(new THREE.SphereGeometry(2.6,8,6),new THREE.MeshStandardMaterial({color:col,emissive:col,emissiveIntensity:1})); b.position.set(Math.cos(a)*rr,y,Math.sin(a)*rr); g.add(b); twinkles.push({m:b,base:1,ph:i*1.7}); }
+      const glow=new THREE.PointLight(0xffd27f,.55,320); glow.position.y=h*.55; g.add(glow);
+    }
+    else if(item.shape==='circle'){ const r=Math.min(w,d)/2; const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r*.9,h,24),mat); m.position.y=h/2; m.castShadow=true; g.add(m); }
     else if(item.shape==='plant'){ const r=Math.min(w,d)/2; const pot=new THREE.Mesh(new THREE.CylinderGeometry(r*.6,r*.45,40,18),M3(0xb07f5b)); pot.position.y=20; g.add(pot); const lf=new THREE.Mesh(new THREE.SphereGeometry(r,16,12),mat); lf.position.y=h-r; lf.scale.y=1.4; lf.castShadow=true; g.add(lf); }
     else if(item.shape==='sofa_l'){ const armD=d*.52, cw=w*.34; B(w,42,armD,0,21,-d/2+armD/2); B(cw,42,d-armD,w/2-cw/2,21,d/2-(d-armD)/2); B(w,h,22,0,h/2,-d/2+11); B(18,62,armD,-w/2+9,31,-d/2+armD/2); }
     else if(item.shape==='sofa'){ const arm=Math.min(18,w*.12); B(w,42,d,0,21,0); B(w,h,22,0,h/2,-d/2+11); B(arm,62,d,-w/2+arm/2,31,0); B(arm,62,d,w/2-arm/2,31,0); }
@@ -1469,7 +1510,12 @@ function pan3D(dx,dy){ const sp=cam3D.radius*.0013; const t=cam3D.theta;
   // 화면 오른쪽 = (sinθ, -cosθ), 화면 위 = 카메라에서 멀어지는 쪽(-cosθ, -sinθ)
   cam3D.target.x -= ( Math.sin(t)*dx + Math.cos(t)*dy)*sp; cam3D.target.z -= (-Math.cos(t)*dx + Math.sin(t)*dy)*sp; }
 function resize3D(){ if(!is3DInit) return; const c=$('threeContainer'); camera3D.aspect=c.clientWidth/Math.max(1,c.clientHeight); camera3D.updateProjectionMatrix(); renderer3D.setSize(c.clientWidth,c.clientHeight); need3D=true; }
-function animate3D(){ requestAnimationFrame(animate3D); if(state.viewMode==='3d'&&renderer3D&&need3D){ renderer3D.render(scene3D,camera3D); need3D=false; } }
+const twinkles=[]; let lastTw=0, tw2D=0;
+function animate3D(){ requestAnimationFrame(animate3D); const now=performance.now();
+  // [추가] 트리 전구 반짝임 (초당 약 8번만 다시 그림)
+  if(twinkles.length && state.viewMode==='3d' && !reduceMotion && now-lastTw>120){ lastTw=now; twinkles.forEach(t=>{ t.m.material.emissiveIntensity = t.ph==null ? .6+.4*Math.abs(Math.sin(now/400)) : .15+.95*Math.abs(Math.sin(now/300+t.ph)); }); need3D=true; }
+  if(state.viewMode==='2d' && !reduceMotion && !document.hidden && now-tw2D>140 && state.items.some(i=>i.shape==='xmas')){ tw2D=now; if(!petRAF) draw2D(); }
+  if(state.viewMode==='3d'&&renderer3D&&need3D){ renderer3D.render(scene3D,camera3D); need3D=false; } }
 function toggleWallHeight(){ state.lowWalls=!state.lowWalls; $('btnWallH').textContent=state.lowWalls?'벽 높이기':'벽 낮추기'; rebuild3DScene(); }
 
 /* ---------- 보기 전환·설정 ---------- */
@@ -1531,10 +1577,10 @@ let toastTimer; function showToast(msg){ const el=$('toast'); el.textContent=msg
 const sync={ db:null, user:null, me:null, on:false, canWrite:true, writing:false, again:false, timer:null, myRevs:new Set(), first:true };
 function setSync(text,color){ $('syncText').textContent=text; $('syncDot').className=`inline-block w-1.5 h-1.5 rounded-full ${color}`; }
 async function initSync(){
-  if(!(window.claude && typeof window.claude.use==='function')){ setSync('이 기기에 저장','bg-slate-400'); return; }
+  if(!(window.claude && typeof window.claude.use==='function')){ setSync('이 기기에 저장','bg-slate-400'); installTreeOnce(); return; }
   setSync('가족 공유 연결 중…','bg-amber-400');
   try{ sync.db=await window.claude.use('db'); sync.user=await window.claude.use('user'); }catch(e){ sync.db=null; }
-  if(!sync.db){ setSync('이 기기에 저장','bg-slate-400'); return; }
+  if(!sync.db){ setSync('이 기기에 저장','bg-slate-400'); installTreeOnce(); return; }
   try{ sync.me=sync.user?await sync.user.id():null; }catch(e){}
   try{ if(sync.user && sync.user.can){ const c=await sync.user.can('data.write'); if(c===false) sync.canWrite=false; } }catch(e){}
   const timeout=setTimeout(()=>setSync('공유 저장소에 아직 연결되지 않았어요','bg-amber-400'),10000);
@@ -1569,7 +1615,7 @@ function applyRemote(snap){
     writeLocalRaw();
     computeConflicts(); computeRoute(); updateBudgetUI(); draw2D(); renderPlaced(); renderCatalog(); if(state.viewMode==='3d') rebuild3DScene();
     if(!sync.first && who) announce(who); }
-  if(!snap.metadata.fromCache) sync.first=false;
+  if(!snap.metadata.fromCache){ if(sync.first) setTimeout(installTreeOnce,0); sync.first=false; } // 가족 공유: 받은 뒤에 한 번만
 }
 async function announce(id){ let name='가족'; try{ if(sync.user&&sync.user.profiles){ const ps=await sync.user.profiles([id]); name=(ps&&ps[id]&&ps[id].name)||'가족'; } }catch(e){} showToast(`${name}님이 시안 ${state.cur}을 바꿨어요`); }
 function queueRemote(all){ if(!sync.on||!sync.canWrite) return; if(all) sync.all=true; clearTimeout(sync.timer); sync.timer=setTimeout(writeRemote,700); }
