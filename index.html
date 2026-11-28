@@ -105,7 +105,7 @@ button:focus-visible,[data-act]:focus-visible{outline:2px solid #f59e0b;outline-
             <button data-act="setWallTheme" data-arg="beige" class="w-5 h-5 rounded-full bg-[#f5efe6] border-2 border-slate-300" title="웜 베이지" aria-label="베이지 벽"></button>
             <button data-act="setWallTheme" data-arg="gray" class="w-5 h-5 rounded-full bg-[#e2e6eb] border-2 border-slate-300" title="모던 그레이" aria-label="그레이 벽"></button>
             <button id="btnWallH" data-act="toggleWallHeight" class="ml-1 px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-100 text-slate-700">벽 낮추기</button>
-            <button id="btnPhoto" data-act="togglePhotoMode" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-amber-100 text-amber-800" title="사진을 넣은 가구를 실물 사진으로 보기">사진 ON</button>
+            <button id="btnPhoto" data-act="togglePhotoMode" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-amber-100 text-amber-800" title="사진을 넣은 가구 보기 방식 바꾸기">사진: 3D 모형</button>
           </div>
         </div>
         <div class="flex items-center gap-1 pointer-events-auto flex-wrap justify-end">
@@ -429,7 +429,7 @@ const state = {
   floorTheme:'oak', wallTheme:'white', lowWalls:false,
   cur:'A', plans:{ A:{items:[]}, B:{items:[]}, C:{items:[]} },
   items:[], custom:[], budgetTarget:3000,
-  photos:{}, photoMode:true,   // [추가] 제품별 실물 사진 (cid → JPEG dataURL)
+  photos:{}, photoMode:'model',   // [추가] 제품별 실물 사진 (cid → JPEG dataURL)
   selectedId:null,
   camX:0, camY:0, scale:0.6,
 };
@@ -929,11 +929,14 @@ function rebuild3DScene(){
 }
 function rebuild3DFurniture(){
   if(!is3DInit) return; while(furnitureGroup.children.length) furnitureGroup.remove(furnitureGroup.children[0]);
-  const dark=M3(0x1e293b,{roughness:.4}), whiteM=M3(0xffffff,{roughness:.6});
+  const darkBase=M3(0x1e293b,{roughness:.4}), whiteM=M3(0xffffff,{roughness:.6});
   state.items.forEach(item=>{
     // [추가] 실물 사진이 있으면 흰 배경을 지운 사진 판을 실제 크기로 세운다
-    if(state.photoMode && state.photos[item.cid]){ const pg=photoBoard3D(item); if(pg){ furnitureGroup.add(pg); return; } }
-    const g=new THREE.Group(), mat=M3(item.color,{roughness:.7}), w=item.w,d=item.d,h=item.h;
+    if(state.photoMode==='board' && state.photos[item.cid]){ const pg=photoBoard3D(item); if(pg){ furnitureGroup.add(pg); return; } }
+    // [추가] 3D 모형 + 사진에서 뽑은 색 + 위에 뜨는 사진 카드
+    const pinfo = state.photoMode==='model' && state.photos[item.cid] ? getPhotoTex(item.cid) : null;
+    const g=new THREE.Group(), mat=M3(pinfo?pinfo.colors[0]:item.color,{roughness:.7}), w=item.w,d=item.d,h=item.h;
+    const dark = pinfo ? M3(pinfo.colors[1],{roughness:.5}) : darkBase;
     const B=(bw,bh,bd,x,y,z,m,sh)=>{ const o=new THREE.Mesh(new THREE.BoxGeometry(bw,bh,bd),m||mat); o.position.set(x,y,z); o.castShadow=sh!==false; o.receiveShadow=true; g.add(o); return o; };
     if(item.shape==='circle'){ const r=Math.min(w,d)/2; const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r*.9,h,24),mat); m.position.y=h/2; m.castShadow=true; g.add(m); }
     else if(item.shape==='plant'){ const r=Math.min(w,d)/2; const pot=new THREE.Mesh(new THREE.CylinderGeometry(r*.6,r*.45,40,18),M3(0xb07f5b)); pot.position.y=20; g.add(pot); const lf=new THREE.Mesh(new THREE.SphereGeometry(r,16,12),mat); lf.position.y=h-r; lf.scale.y=1.4; lf.castShadow=true; g.add(lf); }
@@ -946,6 +949,9 @@ function rebuild3DFurniture(){
     else if(item.shape==='rug'){ B(w,1.5,d,0,.75,0,mat,false); }
     else B(w,h,d,0,h/2,0);
     g.position.set(item.x,0,item.y); g.rotation.y=-item.rot*Math.PI/180; furnitureGroup.add(g);
+    if(pinfo && item.shape!=='rug'){ const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:pinfo.tex,transparent:true,alphaTest:.3}));
+      let sw=Math.max(45,Math.min(95,item.w*.55)), sh=sw/pinfo.aspect; if(sh>80){ sh=80; sw=sh*pinfo.aspect; }
+      sp.scale.set(sw,sh,1); sp.position.set(item.x, h+sh/2+18, item.y); furnitureGroup.add(sp); }
   });
   need3D=true;
 }
@@ -955,22 +961,44 @@ function cutoutCanvas(img){
   const W=img.naturalWidth, H=img.naturalHeight, c=document.createElement('canvas'); c.width=W; c.height=H; const g=c.getContext('2d'); g.drawImage(img,0,0);
   let data; try{ data=g.getImageData(0,0,W,H); }catch(e){ return c; }
   const px=data.data, seen=new Uint8Array(W*H), stack=[];
-  const isBg=i=>{ const r=px[i*4],gg=px[i*4+1],b=px[i*4+2]; return r>222&&gg>222&&b>222&&Math.max(r,gg,b)-Math.min(r,gg,b)<28; };
-  for(let x=0;x<W;x++){ stack.push(x, (H-1)*W+x); } for(let y=0;y<H;y++){ stack.push(y*W, y*W+W-1); }
+  // [수정] 흰 배경뿐 아니라 회색·그라데이션 단색 배경도 지운다: 테두리 색의 중간값 기준 + 이웃 픽셀과 비슷하면 번져 나감
+  const border=[]; for(let x=0;x<W;x+=3){ border.push(x,(H-1)*W+x); } for(let y=0;y<H;y+=3){ border.push(y*W,y*W+W-1); }
+  const med=k=>{ const a=border.map(i=>px[i*4+k]).sort((p,q)=>p-q); return a[a.length>>1]; }; const bg=[med(0),med(1),med(2)];
+  const dist=(i,c)=>Math.abs(px[i*4]-c[0])+Math.abs(px[i*4+1]-c[1])+Math.abs(px[i*4+2]-c[2]);
+  const stack2=[]; for(let x=0;x<W;x++){ stack2.push([x,-1],[(H-1)*W+x,-1]); } for(let y=0;y<H;y++){ stack2.push([y*W,-1],[y*W+W-1,-1]); }
   let removed=0;
-  while(stack.length){ const i=stack.pop(); if(seen[i]) continue; seen[i]=1; if(!isBg(i)) continue; px[i*4+3]=0; removed++;
-    const x=i%W, y=(i/W)|0; if(x>0) stack.push(i-1); if(x<W-1) stack.push(i+1); if(y>0) stack.push(i-W); if(y<H-1) stack.push(i+W); }
-  if(removed>W*H*0.04) g.putImageData(data,0,0); // 흰 배경일 때만 지운다
+  while(stack2.length){ const [i,from]=stack2.pop(); if(seen[i]) continue;
+    const r=px[i*4],gg=px[i*4+1],bb=px[i*4+2], sat=Math.max(r,gg,bb)-Math.min(r,gg,bb), bgB=bg[0]+bg[1]+bg[2];
+    const shadowLike = sat<22 && (r+gg+bb)<bgB && (r+gg+bb)>bgB*.35; // 배경 위 그림자
+    const ok = (dist(i,bg)<75 || (from>=0 && shadowLike)) && (from<0 ? dist(i,bg)<45 : dist(i,[px[from*4],px[from*4+1],px[from*4+2]])<22);
+    if(!ok) continue; seen[i]=1; px[i*4+3]=0; removed++;
+    const x=i%W, y=(i/W)|0; if(x>0) stack2.push([i-1,i]); if(x<W-1) stack2.push([i+1,i]); if(y>0) stack2.push([i-W,i]); if(y<H-1) stack2.push([i+W,i]); }
+  void stack;
+  // 다리 사이처럼 갇힌 배경도 배경색과 아주 비슷하면 지운다
+  if(removed>W*H*0.04){ for(let i=0;i<W*H;i++){ if(!seen[i] && dist(i,bg)<30) px[i*4+3]=0; } g.putImageData(data,0,0); }
   // 남은 부분만 잘라 낸다
   let x0=W,y0=H,x1=0,y1=0; for(let y=0;y<H;y+=2) for(let x=0;x<W;x+=2){ if(px[(y*W+x)*4+3]>0){ if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y; } }
-  if(x1<=x0||y1<=y0) return c; const o=document.createElement('canvas'); o.width=x1-x0+1; o.height=y1-y0+1; o.getContext('2d').drawImage(c,x0,y0,o.width,o.height,0,0,o.width,o.height); return o;
+  c.bg=bg; if(x1<=x0||y1<=y0) return c; const o=document.createElement('canvas'); o.bg=bg; o.width=x1-x0+1; o.height=y1-y0+1; o.getContext('2d').drawImage(c,x0,y0,o.width,o.height,0,0,o.width,o.height); return o;
+}
+// [추가] 사진에서 가장 많은 색(몸체)과 두 번째로 다른 색(다리·틀)을 뽑는다
+function photoColors(cv){
+  const g=cv.getContext('2d'); let d; try{ d=g.getImageData(0,0,cv.width,cv.height).data; }catch(e){ return ['#cccccc','#333333']; }
+  const bins=new Map(); const step=Math.max(1,Math.floor(Math.sqrt(cv.width*cv.height/6000)));
+  for(let y=0;y<cv.height;y+=step) for(let x=0;x<cv.width;x+=step){ const i=(y*cv.width+x)*4; if(d[i+3]<200) continue;
+    if(cv.bg && Math.abs(d[i]-cv.bg[0])+Math.abs(d[i+1]-cv.bg[1])+Math.abs(d[i+2]-cv.bg[2])<45) continue;
+    const k=(d[i]>>4)<<8|(d[i+1]>>4)<<4|(d[i+2]>>4); const b=bins.get(k)||{n:0,r:0,g:0,b:0}; b.n++; b.r+=d[i]; b.g+=d[i+1]; b.b+=d[i+2]; bins.set(k,b); }
+  const list=[...bins.values()].sort((a,b)=>b.n-a.n).map(b=>[b.r/b.n,b.g/b.n,b.b/b.n,b.n]);
+  if(!list.length) return ['#cccccc','#333333'];
+  const hex=c=>'#'+c.slice(0,3).map(v=>Math.round(v).toString(16).padStart(2,'0')).join('');
+  const c1=list[0]; const c2=list.find(c=>Math.abs(c[0]-c1[0])+Math.abs(c[1]-c1[1])+Math.abs(c[2]-c1[2])>90 && c[3]>c1[3]*.08);
+  return [hex(c1), c2?hex(c2):hex(c1.map((v,i)=>i<3?v*.55:v))];
 }
 function getPhotoTex(cid){
   const src=state.photos[cid]; if(!src||typeof THREE==='undefined') return null;
   const cur=photoTex.get(cid); if(cur && cur.src===src) return cur.tex?cur:null;
   photoTex.set(cid,{src,loading:true});
   const img=new Image(); img.onload=()=>{ if(state.photos[cid]!==src) return; const cv=cutoutCanvas(img); const tex=new THREE.CanvasTexture(cv);
-    if(THREE.sRGBEncoding) tex.encoding=THREE.sRGBEncoding; photoTex.set(cid,{src,tex,aspect:cv.width/cv.height}); rebuild3DFurniture(); };
+    if(THREE.sRGBEncoding) tex.encoding=THREE.sRGBEncoding; photoTex.set(cid,{src,tex,aspect:cv.width/cv.height,colors:photoColors(cv)}); rebuild3DFurniture(); };
   img.src=src; return null;
 }
 function photoBoard3D(item){
@@ -986,7 +1014,11 @@ function photoBoard3D(item){
   }
   g.position.set(item.x,0,item.y); g.rotation.y=-item.rot*Math.PI/180; return g;
 }
-function togglePhotoMode(){ state.photoMode=!state.photoMode; const b=$('btnPhoto'); b.textContent=state.photoMode?'사진 ON':'사진 OFF'; b.className=`px-2 py-1 rounded-lg text-[11px] font-bold ${state.photoMode?'bg-amber-100 text-amber-800':'bg-slate-100 text-slate-500'}`; rebuild3DFurniture(); }
+function togglePhotoMode(){ // [수정] 3D모형(사진 색) → 사진 판 → 끔
+  state.photoMode = {model:'board', board:'off', off:'model'}[state.photoMode]||'model'; const b=$('btnPhoto');
+  b.textContent = {model:'사진: 3D 모형', board:'사진: 판', off:'사진 OFF'}[state.photoMode];
+  b.className=`px-2 py-1 rounded-lg text-[11px] font-bold ${state.photoMode!=='off'?'bg-amber-100 text-amber-800':'bg-slate-100 text-slate-500'}`; rebuild3DFurniture();
+  showToast({model:'사진 색을 입힌 3D 모형 + 사진 카드', board:'실물 사진 판으로 보기', off:'사진 없이 기본 모형'}[state.photoMode]); }
 function addPhotoFromFile(file){
   const it=sel(); if(!it){ showToast('먼저 가구를 눌러 고르세요'); return; } const cid=it.cid;
   const rd=new FileReader(); rd.onload=()=>{ const img=new Image(); img.onload=()=>{
@@ -1004,7 +1036,7 @@ function setPhoto(cid,src){
 }
 function savePhotosLocal(){ try{ localStorage.setItem(LS_PHOTO, JSON.stringify(state.photos)); }catch(e){ showToast('사진이 많아 이 기기 저장 공간이 부족해요'); } }
 function removePhoto(){ const it=sel(); if(!it) return; askConfirm('사진을 뺄까요?', `'${it.name}'의 실물 사진을 지워요. 같은 제품 모두에서 빠져요.`, '사진 빼기', ()=>{ setPhoto(it.cid,null); showToast('사진을 뺐어요'); }); }
-function photoHelp(){ openInfo('실물 사진 넣는 법', `<ol class="list-decimal pl-5 space-y-1"><li>가구를 누르고 오른쪽 위 <b>쇼핑↗</b>을 눌러요.</li><li>마음에 드는 제품 사진을 <b>길게 눌러 '이미지 저장'</b>해요. 정면에서 찍은 흰 배경 사진이 가장 잘 나와요.</li><li>돌아와서 <b>📷 사진 넣기</b>로 저장한 사진을 골라요.</li><li><b>3D</b>로 바꾸면 흰 배경을 지운 실물 사진이 실제 크기로 그 자리에 서 있어요.</li></ol><p>같은 제품을 여러 개 놓으면 모두 같은 사진이 들어가요. 넣은 사진은 가족 공유 링크에서는 가족과 함께 보이고, 설치형 앱에서는 이 폰에만 저장돼요.</p>`); }
+function photoHelp(){ openInfo('실물 사진 넣는 법', `<ol class="list-decimal pl-5 space-y-1"><li>가구를 누르고 오른쪽 위 <b>쇼핑↗</b>을 눌러요.</li><li>마음에 드는 제품 사진을 <b>길게 눌러 '이미지 저장'</b>해요. 흰색·회색처럼 단색 배경 사진이 가장 잘 나와요.</li><li>돌아와서 <b>📷 사진 넣기</b>로 저장한 사진을 골라요.</li><li><b>3D</b>로 바꾸면 사진에서 뽑은 색을 입힌 입체 모형 위에 실물 사진 카드가 떠요. 위쪽 <b>사진</b> 버튼으로 '사진 판'(실제 크기 사진)이나 끄기로 바꿀 수 있어요.</li></ol><p>같은 제품을 여러 개 놓으면 모두 같은 사진이 들어가요. 넣은 사진은 가족 공유 링크에서는 가족과 함께 보이고, 설치형 앱에서는 이 폰에만 저장돼요.</p>`); }
 
 function update3DCameraPos(){ if(!camera3D) return; const c=cam3D;
   camera3D.position.set(c.target.x+c.radius*Math.sin(c.phi)*Math.cos(c.theta), c.target.y+c.radius*Math.cos(c.phi), c.target.z+c.radius*Math.sin(c.phi)*Math.sin(c.theta));
