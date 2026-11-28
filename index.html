@@ -353,8 +353,8 @@ const FIXTURES0 = [
 ];
 
 // [추가] 실측으로 바뀌는 지금 도면 (처음엔 평면도 추정값)
-const APP_VER = 'v8 · 2026-11-28';
-const LAYOUT_VER = 3;
+const APP_VER = 'v9 · 2026-11-28';
+const LAYOUT_VER = 4;
 // [추가] 저장된 도면도 고쳐 준다. v2: '세탁·수납' → 식당 쪽으로 열린 붙박이장 + 김치냉장고 자리
 function migrateLayout(L){
   if((L.ver||1)<2){ const r=L.rooms.find(q=>q.id==='storage');
@@ -373,6 +373,11 @@ function migrateLayout(L){
       L.ops.push({t:'o',o:'v',at:dn.x,c:dn.y+dn.h/2,len:dn.h-12});
       L.fixtures.push({k:'closet',x:dn.x+3,y:dn.y+5,w:dn.w-6,h:dn.h-10,nm:'붙박이장'}); }
     L.ver=3; }
+  // v4: 위아래를 바꿈 — 위 칸은 침실2 쪽, 아래 칸은 침실3 쪽으로 열린 붙박이장
+  if(L.ver<4){ const flip=(r)=>{ if(!r) return; const cur=L.ops.find(op=>op.t==='o'&&op.o==='v'&&(Math.abs(op.at-r.x)<1||Math.abs(op.at-(r.x+r.w))<1)&&op.c>r.y&&op.c<r.y+r.h);
+      if(cur) cur.at = Math.abs(cur.at-r.x)<1 ? r.x+r.w : r.x; };
+    flip(L.rooms.find(q=>q.id==='closet2')); flip(L.rooms.find(q=>q.id==='duct2'));
+    L.ver=4; }
   return L;
 }
 function defaultLayout(){ return migrateLayout(JSON.parse(JSON.stringify({rooms:ROOMS0,ops:OPS0,fixtures:FIXTURES0,measured:[]}))); }
